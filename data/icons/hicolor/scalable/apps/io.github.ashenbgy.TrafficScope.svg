@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2ec27e"/>
+      <stop offset="1" stop-color="#1b7a55"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="14" width="108" height="106" rx="24" fill="#135e41"/>
+  <rect x="10" y="10" width="108" height="104" rx="24" fill="url(#face)"/>
+  <polyline points="24,84 42,70 56,78 74,46 88,58 104,32" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34 96 v-8 M34 96 l-5 -5 M34 96 l5 -5" stroke="#d5f5e6" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M94 88 v8 M94 88 l-5 5 M94 88 l5 5" stroke="#d5f5e6" stroke-width="5" stroke-linecap="round" fill="none"/>
+</svg>

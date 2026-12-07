@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ashenbgy.TrafficScope</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>TrafficScope</name>
+  <summary>Network monitor that shows which apps use your internet</summary>
+  <developer id="io.github.ashenbgy">
+    <name>ashenbgy</name>
+  </developer>
+  <description>
+    <p>
+      TrafficScope shows live download and upload speed for each app, and who each app is talking to,
+      in plain words: "Google" or "GitHub" instead of a bare IP address.
+    </p>
+    <ul>
+      <li>Groups traffic by Snap, Flatpak, systemd service and container, not just process names</li>
+      <li>Shows each app's connections and how much data went to each one this session</li>
+      <li>Graphs traffic for the last hour, today, the last 7 or 30 days, for all apps or one</li>
+      <li>Notifies you when an app goes online for the first time, or uploads far more than it usually does</li>
+      <li>Shows live speed in the top bar and keeps watching in the background when you close the window</li>
+      <li>Lists the devices on your network, guesses what each one is, and tells you when a new one joins</li>
+      <li>Reads only connection counters, never the contents of your traffic</li>
+    </ul>
+    <p>
+      The full version (.deb) from the project homepage can also block any app from the internet.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.ashenbgy.TrafficScope.desktop</launchable>
+  <url type="homepage">https://github.com/ashenbgy/trafficscope</url>
+  <url type="bugtracker">https://github.com/ashenbgy/trafficscope/issues</url>
+  <url type="vcs-browser">https://github.com/ashenbgy/trafficscope</url>
+  <icon type="stock">io.github.ashenbgy.TrafficScope</icon>
+  <categories>
+    <category>Network</category>
+    <category>Monitor</category>
+  </categories>
+  <keywords>
+    <keyword>network monitor</keyword>
+    <keyword>bandwidth</keyword>
+    <keyword>data usage</keyword>
+    <keyword>traffic</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#9ae6c4</color>
+    <color type="primary" scheme_preference="dark">#1b6b4f</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-07">
+      <description>
+        <p>First release: live per-app speed and connections, traffic history, device discovery and alerts.</p>
+      </description>
+    </release>
+  </releases>
+</component>

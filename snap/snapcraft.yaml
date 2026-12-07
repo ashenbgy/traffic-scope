@@ -1,0 +1,58 @@
+name: trafficscope
+title: TrafficScope
+version: '0.1.0'
+base: core24
+grade: stable
+license: MIT
+# Strict: monitor only. Blocking apps (firewall) needs root and nftables, which a strict snap can't do.
+confinement: strict
+adopt-info: trafficscope   # summary and description come from the AppStream file
+website: https://github.com/ashenbgy/trafficscope
+source-code: https://github.com/ashenbgy/trafficscope
+issues: https://github.com/ashenbgy/trafficscope/issues
+contact: https://github.com/ashenbgy/trafficscope/issues
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  trafficscope:
+    command: bin/trafficscope
+    extensions: [gnome]
+    desktop: usr/share/applications/io.github.ashenbgy.TrafficScope.desktop
+    common-id: io.github.ashenbgy.TrafficScope
+    # network: reverse DNS. network-observe: ss reads socket stats. system-observe: map sockets to processes.
+    # The last two are not auto-connected: users run `snap connect`, or ask the store for auto-connection.
+    # unity7: the top-bar icon (StatusNotifierItem). Auto-connected.
+    plugs: [network, network-observe, system-observe, unity7]
+    autostart: io.github.ashenbgy.TrafficScope.desktop   # written by "Start at Login" in the app menu
+
+parts:
+  trafficscope:
+    plugin: dump
+    source: .
+    parse-info: [usr/share/metainfo/io.github.ashenbgy.TrafficScope.metainfo.xml]
+    organize:
+      app.py: lib/trafficscope/app.py
+      engine.py: lib/trafficscope/engine.py
+      tray.py: lib/trafficscope/tray.py
+      service.py: lib/trafficscope/service.py
+      snap/local/launcher.sh: bin/trafficscope
+      data/io.github.ashenbgy.TrafficScope.desktop: usr/share/applications/io.github.ashenbgy.TrafficScope.desktop
+      data/io.github.ashenbgy.TrafficScope.metainfo.xml: usr/share/metainfo/io.github.ashenbgy.TrafficScope.metainfo.xml
+      data/icons: usr/share/icons
+    stage:
+      - bin/trafficscope
+      - lib/trafficscope
+      - usr/share/applications
+      - usr/share/metainfo
+      - usr/share/icons
+
+  pygobject:
+    plugin: nil
+    stage-packages: [python3-gi, iproute2, ieee-data]   # python3 itself comes from the core24 base
+    prime:
+      - -usr/share/ieee-data/[!o]*   # only oui.csv, for device vendor names
+      - -usr/share/doc
+      - -usr/share/man

@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Snap builds (upload these, don't commit them)
+*.snap
+*.deb
+parts/
+stage/
+prime/
+.craft/

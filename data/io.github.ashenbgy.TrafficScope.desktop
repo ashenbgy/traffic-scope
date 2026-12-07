@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=TrafficScope
+GenericName=Network Monitor
+Comment=See which apps use your network
+Exec=trafficscope
+Icon=io.github.ashenbgy.TrafficScope
+Terminal=false
+Categories=Network;Monitor;GTK;
+Keywords=network;bandwidth;traffic;monitor;connections;data usage;snap;flatpak;
+StartupNotify=true
+StartupWMClass=io.github.ashenbgy.TrafficScope
