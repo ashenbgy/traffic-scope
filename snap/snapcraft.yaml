@@ -7,10 +7,10 @@ license: MIT
 # Strict: monitor only. Blocking apps (firewall) needs root and nftables, which a strict snap can't do.
 confinement: strict
 adopt-info: trafficscope   # summary and description come from the AppStream file
-website: https://github.com/ashenbgy/trafficscope
-source-code: https://github.com/ashenbgy/trafficscope
-issues: https://github.com/ashenbgy/trafficscope/issues
-contact: https://github.com/ashenbgy/trafficscope/issues
+website: https://github.com/ashenbgy/traffic-scope
+source-code: https://github.com/ashenbgy/traffic-scope
+issues: https://github.com/ashenbgy/traffic-scope/issues
+contact: https://github.com/ashenbgy/traffic-scope/issues
 
 platforms:
   amd64:

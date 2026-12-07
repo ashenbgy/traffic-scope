@@ -27,9 +27,9 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.ashenbgy.TrafficScope.desktop</launchable>
-  <url type="homepage">https://github.com/ashenbgy/trafficscope</url>
-  <url type="bugtracker">https://github.com/ashenbgy/trafficscope/issues</url>
-  <url type="vcs-browser">https://github.com/ashenbgy/trafficscope</url>
+  <url type="homepage">https://github.com/ashenbgy/traffic-scope</url>
+  <url type="bugtracker">https://github.com/ashenbgy/traffic-scope/issues</url>
+  <url type="vcs-browser">https://github.com/ashenbgy/traffic-scope</url>
   <icon type="stock">io.github.ashenbgy.TrafficScope</icon>
   <categories>
     <category>Network</category>

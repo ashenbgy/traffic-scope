@@ -473,8 +473,8 @@ class App(Adw.Application):
 
     def about(self):
         Adw.AboutDialog(application_name="TrafficScope", application_icon=APP_ID, developer_name="ashenbgy",
-                        version=VERSION, website="https://github.com/ashenbgy/trafficscope",
-                        issue_url="https://github.com/ashenbgy/trafficscope/issues", license_type=Gtk.License.MIT_X11,
+                        version=VERSION, website="https://github.com/ashenbgy/traffic-scope",
+                        issue_url="https://github.com/ashenbgy/traffic-scope/issues", license_type=Gtk.License.MIT_X11,
                         comments="See which apps use your network. Reads connection counters only, never your traffic."
                         ).present(self.win)
 

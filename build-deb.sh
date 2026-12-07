@@ -24,7 +24,7 @@ Architecture: all
 Maintainer: ashenbgy
 Section: net
 Priority: optional
-Homepage: https://github.com/ashenbgy/trafficscope
+Homepage: https://github.com/ashenbgy/traffic-scope
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-adw-1 (>= 1.5), iproute2, nftables, pkexec
 Recommends: ieee-data
 Description: See which apps use your network
