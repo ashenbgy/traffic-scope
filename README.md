@@ -7,6 +7,16 @@ no packet capture, never the contents of your traffic.
 
 Developed by **ashenbgy**. MIT licensed.
 
+[![Get it from the Snap Store](https://snapcraft.io/static/images/badges/en/snap-store-black.svg)](https://snapcraft.io/trafficscope)
+or download the full version (.deb, can also block apps from the internet) from [Releases](https://github.com/ashenbgy/traffic-scope/releases).
+
+After installing the snap, switch on its two permissions (the app shows how), or run:
+
+```bash
+sudo snap connect trafficscope:network-observe
+sudo snap connect trafficscope:system-observe
+```
+
 ## Run from source
 
 Needs Ubuntu 24.04 or newer (GTK 4.14 and libadwaita 1.5):
