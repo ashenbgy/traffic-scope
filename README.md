@@ -65,8 +65,11 @@ sudo snap connect trafficscope:network-observe
 sudo snap connect trafficscope:system-observe
 ```
 
-`network-observe` and `system-observe` aren't auto-connected. Ask for auto-connection on the
-snapcraft forum (store-requests) before release, or users will see an empty list.
+`network-observe` and `system-observe` aren't auto-connected. Until they are switched on, the
+window shows a banner with a **How to Allow** button (Settings → Apps → TrafficScope, or the two
+`snap connect` commands). This keeps the snap free of manual store review: no auto-connect request
+and no `dbus` slots. The window and service find each other through lock files in
+`$XDG_RUNTIME_DIR` and talk with signals.
 
 ## Files
 

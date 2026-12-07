@@ -23,23 +23,11 @@ apps:
     desktop: usr/share/applications/io.github.ashenbgy.TrafficScope.desktop
     common-id: io.github.ashenbgy.TrafficScope
     # network: reverse DNS. network-observe: ss reads socket stats. system-observe: map sockets to processes.
-    # The last two are not auto-connected: users run `snap connect`, or ask the store for auto-connection.
+    # The two observe plugs are not auto-connected; the app shows a banner explaining how to switch them on.
+    # (Asking the store for auto-connection, or declaring dbus slots, would need a manual review.)
     # unity7: the top-bar icon (StatusNotifierItem). Auto-connected.
     plugs: [network, network-observe, system-observe, unity7]
     autostart: io.github.ashenbgy.TrafficScope.desktop   # written by "Start at Login" in the app menu
-    # The window and the background service each own a D-Bus name (single instance, and how they
-    # find and quit each other). A strict snap may only own names it declares here.
-    slots: [dbus-window, dbus-service]
-
-slots:
-  dbus-window:
-    interface: dbus
-    bus: session
-    name: io.github.ashenbgy.TrafficScope
-  dbus-service:
-    interface: dbus
-    bus: session
-    name: io.github.ashenbgy.TrafficScope.Service
 
 parts:
   trafficscope:

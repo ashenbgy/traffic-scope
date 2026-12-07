@@ -1,5 +1,5 @@
 """TrafficScope engine: per-app network usage from `ss` (no root, no packet capture). Self-check: python3 engine.py"""
-import ipaddress, json, os, re, shutil, socket, sqlite3, subprocess, threading, time
+import fcntl, ipaddress, json, os, re, shutil, socket, sqlite3, subprocess, sys, threading, time
 
 # ponytail: TCP only. `ss` has no byte counters for UDP, so QUIC (YouTube, Chrome) is not counted. eBPF fixes that.
 SS = ["ss", "-tinpH", "state", "established"]
@@ -136,6 +136,61 @@ def save_json(path, value):
     with open(tmp, "w") as f:
         json.dump(value, f)
     os.replace(tmp, path)  # the other process never reads a half-written file
+
+# ---- One window, one service ----
+# Lock files instead of D-Bus names: a strict snap may only own D-Bus names it declares as slots, and
+# those need a manual store review. In the snap $XDG_RUNTIME_DIR is private to it; signals between a
+# snap's own processes are always allowed.
+
+RUN_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/trafficscope-{os.getuid()}"
+_claims = []
+
+def _pidfile(role):
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    return os.path.join(RUN_DIR, f"trafficscope-{role}.pid")
+
+def claim(role):
+    """Become the one running `role` ("window" or "service") until this process exits. False if taken."""
+    f = open(_pidfile(role), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    f.seek(0); f.truncate(); f.write(str(os.getpid())); f.flush()
+    _claims.append(f)  # keep it open: the kernel drops the lock when the process ends, even on a crash
+    return True
+
+def running(role):
+    """PID of the process holding `role`, or None."""
+    try:
+        f = open(_pidfile(role))
+    except OSError:
+        return None
+    with f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return None  # nobody holds it: a leftover file
+        except OSError:
+            text = f.read().strip()
+            return int(text) if text.isdigit() else None
+
+def signal(role, sig):
+    pid = running(role)
+    if pid:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+PERMISSIONS = ("network-observe", "system-observe")
+
+def missing_permissions():
+    """Snap only: permissions the user still has to switch on. Always [] outside the snap."""
+    if not IN_SNAP:
+        return []
+    return [p for p in PERMISSIONS
+            if subprocess.run(["snapctl", "is-connected", p], capture_output=True).returncode != 0]
 
 KEEP_DAYS = 30
 
@@ -328,5 +383,12 @@ if __name__ == "__main__":
     assert kind_of("3a:bb:cc:00:00:01", "", "", False).startswith("Phone or laptop")
     assert kind_of("00:bb:cc:00:00:01", "Living-Room-TV", "", False) == "TV"
     assert kind_of("00:bb:cc:00:00:01", "", "", False) == "Device"
+    import signal as _sig
+    RUN_DIR = os.path.join("/tmp", f"ts-test-{os.getpid()}")
+    assert running("x") is None and claim("x") and running("x") == os.getpid()
+    child = subprocess.run([sys.executable, "-c", f"import engine; engine.RUN_DIR={RUN_DIR!r}; print(engine.claim('x'), engine.running('x'))"],
+                           capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
+    assert child.stdout.split() == ["False", str(os.getpid())], child.stdout + child.stderr
+    shutil.rmtree(RUN_DIR)
     assert human(999) == "999 B" and human(1500) == "1.5 KB"
     print("engine ok")

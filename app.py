@@ -17,18 +17,24 @@ if not os.environ.get("TS_ENV_FIXED") and os.environ.get("SNAP_NAME") != "traffi
     env["TS_ENV_FIXED"] = "1"
     os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import signal
+import engine as E
+
+if not E.claim("window"):  # already open: bring it to the front instead of opening a second one
+    E.signal("window", signal.SIGUSR1)
+    sys.exit(0)
+
 import json, math, subprocess, threading, time
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1"); gi.require_version("Graphene", "1.0"); gi.require_version("Gsk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import engine as E
+from service import Notifier
 
 VERSION = "0.1.0"
 APP_ID = "io.github.ashenbgy.TrafficScope"
 EVERY = 2  # seconds between samples
-SERVICE_ID = APP_ID + ".Service"
 DEVICES = os.path.join(E.CONFIG_DIR, "devices.json")
 SETTINGS = os.path.join(E.CONFIG_DIR, "settings.json")
 AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
@@ -249,11 +255,38 @@ class Window(Adw.ApplicationWindow):
         bar.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, primary=True, tooltip_text="Main Menu"))
         view = Adw.ToolbarView(content=stack)
         view.add_top_bar(bar)
+        # Snap Store installs start with the two observe permissions off (asking the store to switch them
+        # on needs a manual review). Say so plainly instead of showing an empty list.
+        self.banner = Adw.Banner(title="TrafficScope needs two permissions to see which apps use the network",
+                                 button_label="How to Allow")
+        self.banner.connect("button-clicked", lambda _b: self.explain_permissions())
+        view.add_top_bar(self.banner)
         self.set_content(view)
 
         self.monitor.sample(EVERY)
         self.refresh()
+        self.check_permissions()
         GLib.timeout_add_seconds(EVERY, self.tick)
+        GLib.timeout_add_seconds(5, self.check_permissions)
+
+    def check_permissions(self):
+        missing = E.missing_permissions()
+        self.banner.set_revealed(bool(missing))
+        return bool(missing)  # keep checking until both are on; they take effect without a restart
+
+    def explain_permissions(self):
+        commands = "\n".join(f"sudo snap connect trafficscope:{p}" for p in E.PERMISSIONS)
+        dialog = Adw.AlertDialog(
+            heading="Allow Network Monitoring",
+            body="TrafficScope reads which app owns each connection and how much data it moved. "
+                 "It never reads what is inside your traffic.\n\n"
+                 "Open Settings → Apps → TrafficScope and turn on the network and system observation "
+                 f"permissions, or run these two commands in a terminal:\n\n{commands}")
+        dialog.add_response("copy", "Copy Commands")
+        dialog.add_response("close", "Close")
+        dialog.set_default_response("close")
+        dialog.connect("response", lambda _d, r: r == "copy" and self.get_clipboard().set(commands))
+        dialog.present(self)
 
     def stat_tile(self, parent, kind, title):
         tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card", "stat"])
@@ -342,9 +375,8 @@ class Window(Adw.ApplicationWindow):
             row.add_prefix(icon_widget(DEVICE_ICONS.get(d["kind"], "computer-symbolic")))
             if new:
                 row.add_suffix(Gtk.Label(label="New", css_classes=["accent", "heading"]))
-                n = Gio.Notification.new("New device on your network")
-                n.set_body(f"{title} ({d['ip']}, {d['vendor'] or d['mac']})")
-                self.get_application().send_notification(f"device-{d['mac']}", n)
+                self.get_application().notes.send("New device on your network",
+                                                  f"{title} ({d['ip']}, {d['vendor'] or d['mac']})")
             self.dev_list.append(row)
         self.known_macs |= {d["mac"] for d in devices}
         self.swept_once |= swept
@@ -403,7 +435,9 @@ SHORTCUTS = """<interface><object class="GtkShortcutsWindow" id="w"><property na
 
 class App(Adw.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID)
+        # NON_UNIQUE: no D-Bus name, so the snap needs no "dbus" slot (manual store review). The lock in
+        # engine.claim keeps it to one window instead.
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.win = None
         self.settings = {"background": True, **load_json(SETTINGS, {})}
 
@@ -424,6 +458,9 @@ class App(Adw.Application):
         self.set_accels_for_action("app.quit", ["<Ctrl>q"])
         self.set_accels_for_action("app.shortcuts", ["<Ctrl>question"])
         self.set_accels_for_action("window.close", ["<Ctrl>w"])
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: self.activate() or GLib.SOURCE_CONTINUE)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: self.quit() or GLib.SOURCE_REMOVE)
+        self.notes = Notifier(Gio.bus_get_sync(Gio.BusType.SESSION), lambda *_: self.activate())
         self.start_service()
 
     def do_activate(self):
@@ -432,14 +469,9 @@ class App(Adw.Application):
             self.win.connect("close-request", self.on_close)
         self.win.present()
 
-    def service_running(self):
-        bus = self.get_dbus_connection()
-        return bus and bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
-                                     GLib.Variant("(s)", (SERVICE_ID,)), None, Gio.DBusCallFlags.NONE, -1, None)[0]
-
     def start_service(self):
         """The service records history and owns the top-bar icon; the window only shows things."""
-        if not self.service_running():
+        if not E.running("service"):
             subprocess.Popen([sys.executable, os.path.abspath(__file__), "--background"], start_new_session=True)
 
     def on_close(self, _win):
@@ -448,9 +480,7 @@ class App(Adw.Application):
         return False  # the window process ends; the service stays in the top bar
 
     def stop_service(self):
-        if self.service_running():
-            self.get_dbus_connection().call_sync(SERVICE_ID, "/" + SERVICE_ID.replace(".", "/"), "org.gtk.Actions", "Activate",
-                                                 GLib.Variant("(sava{sv})", ("quit", [], {})), None, Gio.DBusCallFlags.NONE, 1000, None)
+        E.signal("service", signal.SIGTERM)
 
     def quit_all(self):
         self.stop_service()

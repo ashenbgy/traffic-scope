@@ -1,20 +1,14 @@
 """TrafficScope background service: top-bar icon, history, alerts and blocks. No GTK, so it stays small
 (about 15 MB). The window (app.py) is a separate process: started from the icon, gone when closed."""
-import os, subprocess, sys, time, traceback
+import os, signal, subprocess, sys, time, traceback
 from gi.repository import Gio, GLib
 
 import engine as E
 from tray import Tray
 
 APP_ID = "io.github.ashenbgy.TrafficScope"
-SERVICE_ID = APP_ID + ".Service"
 APP_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
 EVERY = 2
-
-def activate_action(bus, app_id, action):
-    """Runs app.<action> in another GApplication over D-Bus. Does nothing if it isn't running."""
-    bus.call(app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions", "Activate",
-             GLib.Variant("(sava{sv})", (action, [], {})), None, Gio.DBusCallFlags.NONE, -1, None, None)
 
 class Notifier:
     """Desktop notifications with an optional Block button, straight over D-Bus (no GTK)."""
@@ -42,21 +36,21 @@ class Notifier:
 
 class Service(Gio.Application):
     def __init__(self):
-        super().__init__(application_id=SERVICE_ID)
+        # NON_UNIQUE: no D-Bus name (see engine.claim). main() already made sure we're the only service.
+        super().__init__(application_id=APP_ID + ".Service", flags=Gio.ApplicationFlags.NON_UNIQUE)
 
     def do_startup(self):
         Gio.Application.do_startup(self)
         self.hold()  # no windows: stay until quit
-        bus = self.get_dbus_connection()
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)  # NON_UNIQUE apps get no connection from GApplication
         self.history = E.History(E.HISTORY_DB)
         self.monitor = E.Monitor(self.history)
         self.known, self.alerted, self.seeded = set(self.history.totals(0)), {}, False
         self.firewall = E.Firewall() if E.Firewall.available() else None
         self.blocked, self.blocked_stamp = set(), None
         self.notes = Notifier(bus, self.on_note)
-        quit_action = Gio.SimpleAction.new("quit", None)
-        quit_action.connect("activate", lambda *_: self.quit())
-        self.add_action(quit_action)
+        for sig in (signal.SIGTERM, signal.SIGINT):  # the window's Quit sends SIGTERM
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: self.quit() or GLib.SOURCE_REMOVE)
         try:
             self.tray = Tray(self.open_window, self.quit_all)
         except GLib.Error:
@@ -65,13 +59,13 @@ class Service(Gio.Application):
         GLib.timeout_add_seconds(EVERY, self.tick)
 
     def do_activate(self):
-        pass  # started twice: the first one keeps running
+        pass
 
     def open_window(self):
         subprocess.Popen([sys.executable, APP_PY], start_new_session=True)  # an open window just comes to the front
 
     def quit_all(self):
-        activate_action(self.get_dbus_connection(), APP_ID, "quit")
+        E.signal("window", signal.SIGTERM)
         self.quit()
 
     def on_note(self, key, app):
@@ -132,4 +126,6 @@ class Service(Gio.Application):
                             name if self.firewall else None)
 
 def main():
+    if not E.claim("service"):
+        return 0  # already running
     return Service().run([sys.argv[0]])
