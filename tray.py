@@ -114,7 +114,10 @@ class Tray:
         if label == self.label:
             return
         self.label, self.tip = label, tip
-        for signal, args in (("XAyatanaNewLabel", GLib.Variant("(ss)", (label, ""))), ("NewToolTip", None)):
-            self.bus.emit_signal(None, PATH, "org.kde.StatusNotifierItem", signal, args)
+        # PropertiesChanged, not XAyatanaNewLabel: the snap's unity7 AppArmor rules only allow the former.
+        self.bus.emit_signal(None, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                             GLib.Variant("(sa{sv}as)", ("org.kde.StatusNotifierItem",
+                                                         {"XAyatanaLabel": GLib.Variant("s", label)}, [])))
+        self.bus.emit_signal(None, PATH, "org.kde.StatusNotifierItem", "NewToolTip", None)
         self.revision += 1  # menu's first line shows the speed too
         self.bus.emit_signal(None, MENU, "com.canonical.dbusmenu", "LayoutUpdated", GLib.Variant("(ui)", (self.revision, 0)))

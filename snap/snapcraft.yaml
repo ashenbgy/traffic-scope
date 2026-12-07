@@ -27,6 +27,19 @@ apps:
     # unity7: the top-bar icon (StatusNotifierItem). Auto-connected.
     plugs: [network, network-observe, system-observe, unity7]
     autostart: io.github.ashenbgy.TrafficScope.desktop   # written by "Start at Login" in the app menu
+    # The window and the background service each own a D-Bus name (single instance, and how they
+    # find and quit each other). A strict snap may only own names it declares here.
+    slots: [dbus-window, dbus-service]
+
+slots:
+  dbus-window:
+    interface: dbus
+    bus: session
+    name: io.github.ashenbgy.TrafficScope
+  dbus-service:
+    interface: dbus
+    bus: session
+    name: io.github.ashenbgy.TrafficScope.Service
 
 parts:
   trafficscope:
@@ -53,6 +66,12 @@ parts:
     plugin: nil
     stage-packages: [python3-gi, iproute2, ieee-data]   # python3 itself comes from the core24 base
     prime:
-      - -usr/share/ieee-data/[!o]*   # only oui.csv, for device vendor names
+      # ieee-data: keep only usr/share/ieee-data/oui.csv, for device vendor names
+      - -usr/share/ieee-data/*.txt
+      - -usr/share/ieee-data/oui36.csv
+      - -usr/share/ieee-data/iab.csv
+      - -usr/share/ieee-data/mam.csv
+      - -var/lib/ieee-data
+      - -usr/lib/*/tc   # amd64 and arm64; traffic-shaping plugins from iproute2; we only use ss and ip
       - -usr/share/doc
       - -usr/share/man

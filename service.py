@@ -1,6 +1,6 @@
 """TrafficScope background service: top-bar icon, history, alerts and blocks. No GTK, so it stays small
 (about 15 MB). The window (app.py) is a separate process: started from the icon, gone when closed."""
-import os, subprocess, sys, time
+import os, subprocess, sys, time, traceback
 from gi.repository import Gio, GLib
 
 import engine as E
@@ -91,6 +91,15 @@ class Service(Gio.Application):
             self.blocked_stamp, self.blocked = stamp, set(E.load_json(E.BLOCKED, []))
 
     def tick(self):
+        # An exception in a GLib timer callback cancels the timer for good: recording would silently
+        # stop while the icon stays up. Log it and keep going.
+        try:
+            self.step()
+        except Exception:
+            traceback.print_exc()
+        return True
+
+    def step(self):
         self.monitor.sample(EVERY)
         if self.firewall:
             self.reload_blocked()
@@ -111,7 +120,6 @@ class Service(Gio.Application):
             busiest = f"\nBusiest: {top[0]}" if top and top[1]["rate_up"] + top[1]["rate_down"] else ""
             speed = f"↓ {E.human(down)}/s ↑ {E.human(up)}/s"
             self.tray.set_label(speed, speed + busiest)
-        return True
 
     def check_spike(self, name):
         """Alerts once an hour per app when it uploads far more than usual in a minute."""
