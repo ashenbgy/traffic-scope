@@ -7,7 +7,10 @@ SS = ["ss", "-tinpH", "state", "established"]
 SS_QUIC = ["ss", "-uanpH", "state", "established"]
 
 def read_ss(cmd=SS):
-    return subprocess.run(cmd, capture_output=True, text=True).stdout
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:  # e.g. a permission the sandbox doesn't grant yet: say why instead of silently showing 0
+        print("ss failed:", r.stderr.strip()[:300], file=sys.stderr)
+    return r.stdout
 
 def is_local(ip):
     """Loopback traffic never leaves the computer: not internet use."""
