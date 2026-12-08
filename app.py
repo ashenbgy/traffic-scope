@@ -505,6 +505,12 @@ class App(Adw.Application):
         Adw.Application.do_startup(self)
         css = Gtk.CssProvider(); css.load_from_data(CSS, -1)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        # The app icon (About dialog) when run from source or the snap; the .deb installs it system-wide.
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        for d in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "icons"),
+                  os.path.join(os.environ.get("SNAP", ""), "usr", "share", "icons") if E.IN_SNAP else ""):
+            if d and os.path.isdir(d):
+                theme.add_search_path(d)
         for name, handler in (("quit", lambda *_: self.quit_all()), ("about", lambda *_: self.about()),
                               ("shortcuts", lambda *_: self.shortcuts())):
             action = Gio.SimpleAction.new(name, None)
