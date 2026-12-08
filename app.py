@@ -32,7 +32,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk
 
 from service import Notifier
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 APP_ID = "io.github.ashenbgy.TrafficScope"
 EVERY = 2  # seconds between samples
 DEVICES = os.path.join(E.CONFIG_DIR, "devices.json")

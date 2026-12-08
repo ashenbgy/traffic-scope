@@ -57,6 +57,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-08">
+      <description>
+        <p>Today and the 7- and 30-day graphs now follow your local time instead of UTC.</p>
+        <p>Apps whose icon isn't installed get a generic icon instead of a broken image.</p>
+        <p>If the app can't read connections, it now says why instead of showing 0.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-08">
       <description>
         <p>Timeline: click the graph to see who was connecting at that moment.</p>
