@@ -212,8 +212,9 @@ def app_icon(name):
         else:
             for group in Gio.DesktopAppInfo.search(key)[:1]:
                 info = Gio.DesktopAppInfo.new(group[0])
-                if info and info.get_icon():
-                    _icons[name] = info.get_icon()
+                icon = info.get_icon() if info else None
+                if icon and Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).has_gicon(icon):
+                    _icons[name] = icon  # only icons that exist: a desktop file can name one that isn't installed
     return _icons[name]
 
 def icon_widget(icon):

@@ -269,10 +269,12 @@ class History:
 
     def series(self, since, step, app=None):
         """[(bucket_start, up, down)] from `since` to now in `step`-second buckets, empty buckets included."""
+        # Buckets count from `since` (local midnight for days and hours), not from 1970: in UTC+5:30,
+        # epoch-aligned hours would run 09:30-10:30 and days would split at 05:30.
+        start, now = int(since) // 60 * 60, int(time.time())
         rows = dict(((b, (u, d)) for b, u, d in self.db.execute(
-            "SELECT minute * 60 / ? * ? AS b, SUM(up), SUM(down) FROM usage WHERE minute >= ? AND (? IS NULL OR app = ?) GROUP BY b",
-            (step, step, since // 60, app, app))))
-        start, now = int(since) // step * step, int(time.time())
+            "SELECT (minute * 60 - ?) / ? * ? + ? AS b, SUM(up), SUM(down) FROM usage WHERE minute >= ? AND (? IS NULL OR app = ?) GROUP BY b",
+            (start, step, step, start, start // 60, app, app))))
         return [(b, *rows.get(b, (0, 0))) for b in range(start, now + 1, step)]
 
     def totals(self, since):
@@ -453,6 +455,9 @@ if __name__ == "__main__":
     assert len(s) in (6, 7) and sum(r[2] for r in s) == 50 and s[-1][2] == 50, s
     h.add(time.time() - 7200, "old", 1, 1)
     assert sum(r[2] for r in h.series(time.time() - 3600, 600)) == 50, "old rows must stay out of the window"
+    day = (int(time.time()) - 5 * 3600) // 86400 * 86400 - 19800  # a midnight in UTC+5:30, not on a UTC hour
+    h.add(day + 3600 + 60, "tz", 0, 7)
+    assert (day + 3600, 0, 7) in h.series(day, 3600, "tz"), "hours must start at the given midnight"
     h2 = History(":memory:")
     for i in range(40):
         h2.add(i * 60, "sync", 100_000, 0)
