@@ -1,11 +1,47 @@
 """TrafficScope engine: per-app network usage from `ss` (no root, no packet capture). Self-check: python3 engine.py"""
 import fcntl, ipaddress, json, os, re, shutil, socket, sqlite3, subprocess, sys, threading, time
 
-# ponytail: TCP only. `ss` has no byte counters for UDP, so QUIC (YouTube, Chrome) is not counted. eBPF fixes that.
+# TCP sockets have byte counters in `ss`; UDP sockets (QUIC: YouTube, Chrome) don't. Their share is
+# estimated from the network cards' totals, see Monitor.sample.
 SS = ["ss", "-tinpH", "state", "established"]
+SS_QUIC = ["ss", "-uanpH", "state", "established"]
 
-def read_ss():
-    return subprocess.run(SS, capture_output=True, text=True).stdout
+def read_ss(cmd=SS):
+    return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+def is_local(ip):
+    """Loopback traffic never leaves the computer: not internet use."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.is_loopback or bool(getattr(a, "ipv4_mapped", None) and a.ipv4_mapped.is_loopback)
+
+def quic_apps(text):
+    """{pid: peer_ip} for UDP sockets connected to port 443, i.e. QUIC."""
+    out = {}
+    for line in text.splitlines():
+        m = re.search(r"\S+:\d+\s+(\S+):443\s+users:\(\(\"[^\"]*\",pid=(\d+)", line)
+        if m:
+            out[int(m[2])] = m[1].strip("[]")
+    return out
+
+VIRTUAL = re.compile(r"^(lo|docker|br-|veth|virbr|tun|tap|wg|tailscale|lxdbr|vnet|zt)")
+
+def card_totals(text=None):
+    """(received, sent) bytes over the real network cards. Virtual links would count the same bytes twice."""
+    if text is None:
+        with open("/proc/net/dev") as f:
+            text = f.read()
+    down = up = 0
+    for line in text.splitlines()[2:]:
+        name, _, rest = line.partition(":")
+        if rest and not VIRTUAL.match(name.strip()):
+            f = rest.split()
+            down += int(f[0]); up += int(f[8])
+    return down, up
+
+HEADERS = 1.06  # TCP/IP headers the cards count but `ss` byte counters don't (about 6%)
 
 def parse_ss(text):
     """Yields (socket_key, pid, peer_ip, sent, received) for sockets whose process we can see."""
@@ -15,6 +51,8 @@ def parse_ss(text):
         if not m:
             continue
         local, peer, pid = m.groups()
+        if is_local(peer.rsplit(":", 1)[0].strip("[]")):
+            continue
         sent = re.search(r"bytes_sent:(\d+)", info)
         recv = re.search(r"bytes_received:(\d+)", info)
         yield (local, peer), int(pid), peer.rsplit(":", 1)[0].strip("[]"), int(sent[1]) if sent else 0, int(recv[1]) if recv else 0
@@ -201,12 +239,27 @@ class History:
             os.makedirs(os.path.dirname(path), exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.execute("CREATE TABLE IF NOT EXISTS usage (minute INTEGER, app TEXT, up INTEGER, down INTEGER, PRIMARY KEY (minute, app))")
-        self.db.execute("DELETE FROM usage WHERE minute < ?", ((time.time() - KEEP_DAYS * 86400) // 60,))
+        # Who each app talked to, per minute: what the timeline replays.
+        self.db.execute("CREATE TABLE IF NOT EXISTS peers (minute INTEGER, app TEXT, ip TEXT, up INTEGER, down INTEGER, "
+                        "PRIMARY KEY (minute, app, ip))")
+        old = (time.time() - KEEP_DAYS * 86400) // 60
+        for table in ("usage", "peers"):
+            self.db.execute(f"DELETE FROM {table} WHERE minute < ?", (old,))
         self.db.commit()
 
-    def add(self, when, app, up, down):
+    def add(self, when, app, up, down, ip=None):
+        minute = int(when // 60)
         self.db.execute("INSERT INTO usage VALUES (?, ?, ?, ?) ON CONFLICT (minute, app) DO UPDATE "
-                        "SET up = up + excluded.up, down = down + excluded.down", (int(when // 60), app, up, down))
+                        "SET up = up + excluded.up, down = down + excluded.down", (minute, app, up, down))
+        if ip:
+            self.db.execute("INSERT INTO peers VALUES (?, ?, ?, ?, ?) ON CONFLICT (minute, app, ip) DO UPDATE "
+                            "SET up = up + excluded.up, down = down + excluded.down", (minute, app, ip, up, down))
+
+    def at(self, start, seconds, limit=8):
+        """[(app, ip, up, down)] busiest connections between start and start+seconds."""
+        return self.db.execute(
+            "SELECT app, ip, SUM(up), SUM(down) FROM peers WHERE minute >= ? AND minute < ? GROUP BY app, ip "
+            "ORDER BY SUM(up) + SUM(down) DESC LIMIT ?", (int(start // 60), int((start + seconds) // 60), limit)).fetchall()
 
     def commit(self):
         self.db.commit()
@@ -228,31 +281,52 @@ class Monitor:
     """Call sample() every few seconds. Keeps per-app and per-app-per-peer totals for this session."""
     def __init__(self, history=None):
         self.last = None      # socket_key -> (sent, received)
+        self.last_cards = None
         self.apps = {}        # app -> {"up", "down", "rate_up", "rate_down", "peers": {ip: [up, down]}}
         self.history = history
 
-    def sample(self, seconds, text=None):
-        seen, rates = {}, {}
+    def sample(self, seconds, text=None, quic_text=None, cards=None):
+        """text/quic_text/cards: `ss` outputs and card totals, for tests. Read live when None."""
+        seen, moved = {}, {}  # moved: (app, ip) -> [up, down] since the last sample
         for key, pid, ip, sent, recv in parse_ss(read_ss() if text is None else text):
             seen[key] = (sent, recv)
-            if self.last is None:
-                continue  # first sample is the baseline
-            ps, pr = self.last.get(key, (0, 0))
-            up, down = max(sent - ps, 0), max(recv - pr, 0)
-            app = self.apps.setdefault(app_of_pid(pid), {"up": 0, "down": 0, "peers": {}})
+            if self.last is not None:  # the first sample is only the baseline
+                ps, pr = self.last.get(key, (0, 0))
+                m = moved.setdefault((app_of_pid(pid), ip), [0, 0])
+                m[0] += max(sent - ps, 0); m[1] += max(recv - pr, 0)
+        cards = card_totals() if cards is None else cards
+        if self.last is not None and self.last_cards:
+            self.add_quic(moved, cards, read_ss(SS_QUIC) if quic_text is None else quic_text)
+        now, rates = time.time(), {}
+        for (name, ip), (up, down) in moved.items():
+            app = self.apps.setdefault(name, {"up": 0, "down": 0, "peers": {}})
             app["up"] += up; app["down"] += down
             peer = app["peers"].setdefault(ip, [0, 0])
             peer[0] += up; peer[1] += down
-            r = rates.setdefault(id(app), [0, 0]); r[0] += up; r[1] += down
-        now = time.time()
-        for name, app in self.apps.items():
-            up, down = rates.get(id(app), (0, 0))
-            app["rate_up"], app["rate_down"] = up / seconds, down / seconds
+            r = rates.setdefault(name, [0, 0]); r[0] += up; r[1] += down
             if self.history and (up or down):
-                self.history.add(now, name, up, down)
+                self.history.add(now, name, up, down, ip)
+        for name, app in self.apps.items():
+            up, down = rates.get(name, (0, 0))
+            app["rate_up"], app["rate_down"] = up / seconds, down / seconds
         if self.history:
             self.history.commit()
-        self.last = seen
+        self.last, self.last_cards = seen, cards
+
+    def add_quic(self, moved, cards, quic_text):
+        """Gives the traffic TCP doesn't explain to the apps with QUIC connections open.
+        ponytail: split evenly when several apps use QUIC at once; per-socket counts need eBPF."""
+        users = {}
+        for pid, ip in quic_apps(quic_text).items():
+            users.setdefault(app_of_pid(pid), ip)
+        if not users:
+            return  # the rest is headers, DNS and the like: not worth a row
+        tcp_up = sum(m[0] for m in moved.values()); tcp_down = sum(m[1] for m in moved.values())
+        down = max(cards[0] - self.last_cards[0] - tcp_down * HEADERS, 0)
+        up = max(cards[1] - self.last_cards[1] - tcp_up * HEADERS, 0)
+        for name, ip in users.items():
+            m = moved.setdefault((name, ip), [0, 0])
+            m[0] += int(up / len(users)); m[1] += int(down / len(users))
 
 # ---- Upload spikes ----
 
@@ -355,9 +429,9 @@ if __name__ == "__main__":
     a = "0 0 10.0.0.2:5000 142.250.1.1:443 users:((\"firefox\",pid=%d,fd=3))\n\t cubic bytes_sent:%d bytes_received:%d\n"
     pid = os.getpid()
     m = Monitor()
-    m.sample(1, a % (pid, 100, 1000))
+    m.sample(1, a % (pid, 100, 1000), "", (0, 0))
     assert m.apps == {}, "first sample must only set the baseline"
-    m.sample(2, a % (pid, 300, 5000))
+    m.sample(2, a % (pid, 300, 5000), "", (0, 0))
     app = next(iter(m.apps.values()))
     assert (app["up"], app["down"], app["rate_up"], app["rate_down"]) == (200, 4000, 100, 2000), app
     assert app["peers"] == {"142.250.1.1": [200, 4000]}
@@ -369,7 +443,8 @@ if __name__ == "__main__":
     assert owner_of("lhr25s34-in-f14.1e100.net") == "Google" and owner_of("example.org") == "example.org"
     h = History(":memory:")
     m = Monitor(h)
-    m.sample(1, a % (pid, 0, 0)); m.sample(1, a % (pid, 10, 20)); m.sample(1, a % (pid, 15, 50))
+    for sent, recv in ((0, 0), (10, 20), (15, 50)):
+        m.sample(1, a % (pid, sent, recv), "", (0, 0))
     assert list(h.totals(0).values()) == [(15, 50)], h.totals(0)
     s = h.series(time.time() - 3600, 600)
     assert len(s) in (6, 7) and sum(r[2] for r in s) == 50 and s[-1][2] == 50, s
@@ -390,5 +465,21 @@ if __name__ == "__main__":
                            capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
     assert child.stdout.split() == ["False", str(os.getpid())], child.stdout + child.stderr
     shutil.rmtree(RUN_DIR)
+    # localhost is not internet traffic
+    lo = "0 0 127.0.0.1:5000 127.0.0.1:6000 users:((\"x\",pid=%d,fd=3))\n\t bytes_sent:9 bytes_received:9\n" % pid
+    assert list(parse_ss(lo)) == [] and is_local("::ffff:127.0.0.1") and not is_local("8.8.8.8")
+    # QUIC: what the cards moved beyond TCP (+6% headers) goes to the app with a UDP socket on :443
+    q = "0 0 10.0.0.2:40000 142.250.1.9:443 users:((\"chrome\",pid=%d,fd=9))\n" % pid
+    assert quic_apps(q) == {pid: "142.250.1.9"}
+    m = Monitor(History(":memory:"))
+    m.sample(1, a % (pid, 0, 0), q, (0, 0))
+    m.sample(1, a % (pid, 100, 1000), q, (1_001_060, 106))
+    tcp_and_quic = m.apps[app_of_pid(pid)]["peers"]
+    assert tcp_and_quic["142.250.1.1"] == [100, 1000] and tcp_and_quic["142.250.1.9"] == [0, 1_000_000], tcp_and_quic
+    assert m.history.at(time.time() - 60, 120)[0][1] == "142.250.1.9"
+    m2 = Monitor(); m2.sample(1, a % (pid, 0, 0), "", (0, 0)); m2.sample(1, a % (pid, 100, 1000), "", (9_000_000, 0))
+    assert "142.250.1.9" not in m2.apps[app_of_pid(pid)]["peers"], "no QUIC socket: no guessed traffic"
+    dev = "h1\nh2\n  lo: 999 0 0 0 0 0 0 0 999 0\n enp3s0: 10 0 0 0 0 0 0 0 20 0\ndocker0: 5 0 0 0 0 0 0 0 5 0\n"
+    assert card_totals(dev) == (10, 20)
     assert human(999) == "999 B" and human(1500) == "1.5 KB"
     print("engine ok")

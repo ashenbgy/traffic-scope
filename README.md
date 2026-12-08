@@ -28,9 +28,18 @@ python3 app.py
 
 Check the engine with `python3 engine.py` and the firewall helper with `python3 fw.py --test`.
 
-## Limits in 0.1
+## Timeline and metered networks
 
-- TCP only: `ss` has no byte counters for UDP, so QUIC (YouTube, much of Chrome) isn't counted.
+- Click the graph (or use ←/→ on it) to see which apps talked to which servers at that moment; Esc closes it.
+- On a metered connection (phone hotspot, mobile data), TrafficScope tells you after every 100 MB and
+  names the app that used the most. The background service counts it, so it works with the window closed.
+
+## Limits in 0.2
+
+- QUIC (YouTube, much of Chrome) is estimated: `ss` has no byte counters for UDP, so traffic your network
+  card moved that TCP doesn't explain is shared between the apps with open QUIC connections. A VPN or
+  another user's downloads can end up counted there too.
+- Traffic to this computer itself (localhost) is ignored.
 - Without root you only see your own processes; system services such as `apt` show up only when run with `sudo`.
 - **Scan Network** pings every address on your network (up to /22). Only run it on networks you're
   allowed to scan. Phones with private Wi-Fi addresses change MAC and may show up as new again.

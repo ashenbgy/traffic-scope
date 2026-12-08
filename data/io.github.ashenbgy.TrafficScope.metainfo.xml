@@ -17,6 +17,8 @@
       <li>Groups traffic by Snap, Flatpak, systemd service and container, not just process names</li>
       <li>Shows each app's connections and how much data went to each one this session</li>
       <li>Graphs traffic for the last hour, today, the last 7 or 30 days, for all apps or one</li>
+      <li>Click any point in the graph to see which apps talked to which servers at that moment</li>
+      <li>Tells you after every 100 MB on a metered connection such as a phone hotspot</li>
       <li>Notifies you when an app goes online for the first time, or uploads far more than it usually does</li>
       <li>Shows live speed in the top bar and keeps watching in the background when you close the window</li>
       <li>Lists the devices on your network, guesses what each one is, and tells you when a new one joins</li>
@@ -55,6 +57,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0" date="2026-12-08">
+      <description>
+        <p>Timeline: click the graph to see who was connecting at that moment.</p>
+        <p>Estimates QUIC traffic (YouTube, Chrome), which earlier versions missed.</p>
+        <p>Alerts on metered connections after every 100 MB.</p>
+        <p>Ignores traffic to this computer itself.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-07">
       <description>
         <p>First release: live per-app speed and connections, traffic history, device discovery and alerts.</p>

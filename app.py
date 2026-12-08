@@ -32,7 +32,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk
 
 from service import Notifier
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 APP_ID = "io.github.ashenbgy.TrafficScope"
 EVERY = 2  # seconds between samples
 DEVICES = os.path.join(E.CONFIG_DIR, "devices.json")
@@ -84,19 +84,44 @@ class Graph(Gtk.Widget):
     """Download (blue, filled) and upload (orange) curves with gridlines. Hover shows the exact values."""
     LEFT, TOP, BOTTOM = 68, 10, 10
 
-    def __init__(self, caption):
-        super().__init__(height_request=190, hexpand=True, has_tooltip=True)
-        self.series, self.caption, self.step, self.hover = [], caption, 60, None
+    def __init__(self, caption, on_pick):
+        super().__init__(height_request=190, hexpand=True, has_tooltip=True, focusable=True)
+        self.series, self.caption, self.step, self.hover, self.picked = [], caption, 60, None, None
+        self.on_pick = on_pick  # called with a series row, or None when cleared
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", lambda _c, x, _y: self.set_hover(x))
         motion.connect("leave", lambda _c: self.set_hover(None))
         self.add_controller(motion)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda _g, _n, x, _y: (self.grab_focus(), self.pick(self.index_at(x))))
+        self.add_controller(click)
+        keys = Gtk.EventControllerKey()  # timeline by keyboard too: Left/Right step through time, Escape clears
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
         self.connect("query-tooltip", self.tooltip)
+
+    def pick(self, i):
+        self.picked = i
+        self.on_pick(self.series[i] if i is not None else None)
+        self.queue_draw()
+
+    def on_key(self, _c, keyval, _code, _state):
+        n = len(self.series)
+        if keyval == Gdk.KEY_Escape and self.picked is not None:
+            self.pick(None)
+        elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right) and n:
+            i = n - 1 if self.picked is None else self.picked + (1 if keyval == Gdk.KEY_Right else -1)
+            self.pick(min(max(i, 0), n - 1))
+        else:
+            return False
+        return True
 
     def show(self, series, step):
         self.series, self.step = series, step
         if self.hover is not None and self.hover >= len(series):
             self.hover = None  # period switched to fewer points
+        if self.picked is not None and self.picked >= len(series):
+            self.picked = None
         down, up = sum(r[2] for r in series), sum(r[1] for r in series)
         self.caption.set_label(f"↓ {E.human(down)} downloaded   ·   ↑ {E.human(up)} uploaded")
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"Traffic graph: {E.human(down)} downloaded, {E.human(up)} uploaded"])
@@ -162,6 +187,8 @@ class Graph(Gtk.Widget):
             curve(line, pts)
             snap.append_stroke(line.to_path(), Gsk.Stroke.new(2), color)
 
+        if self.picked is not None:  # the moment the timeline below shows
+            snap.append_color(faded(fg, 0.8), Graphene.Rect().init(xs[self.picked] - 1, self.TOP, 2, ph))
         if self.hover is not None:
             x = xs[self.hover]
             snap.append_color(faded(fg, 0.35), Graphene.Rect().init(x, self.TOP, 1, ph))
@@ -215,7 +242,16 @@ class Window(Adw.ApplicationWindow):
         self.down_tile, self.up_tile = self.stat_tile(tiles, "down", "Download"), self.stat_tile(tiles, "up", "Upload")
         self.graph_title = Gtk.Label(xalign=0, css_classes=["heading"])
         self.graph_caption = Gtk.Label(xalign=0, css_classes=["dim-label", "caption"])
-        self.graph = Graph(self.graph_caption)
+        self.graph = Graph(self.graph_caption, self.show_moment)
+        # Timeline: click the graph (or Left/Right) to see who talked to whom at that moment.
+        self.moment_title = Gtk.Label(xalign=0, hexpand=True, css_classes=["heading"])
+        close = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"], tooltip_text="Close timeline")
+        close.connect("clicked", lambda _b: self.graph.pick(None))
+        head = Gtk.Box(spacing=6)
+        head.append(self.moment_title); head.append(close)
+        self.moment_list = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
+        self.moment = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
+        self.moment.append(head); self.moment.append(self.moment_list)
         self.list = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
         self.list.set_sort_func(lambda a, b: self.speed(b) - self.speed(a) or self.used(b) - self.used(a))
         self.list.set_placeholder(Adw.StatusPage(icon_name="network-idle-symbolic", title="Listening…",
@@ -225,10 +261,14 @@ class Window(Adw.ApplicationWindow):
         times = Gtk.Box()
         times.append(self.graph_start); times.append(Gtk.Label(label="now", css_classes=["dim-label", "caption"]))
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card"])
-        for w in (self.graph_title, self.graph, times, self.graph_caption):
+        hint = Gtk.Label(xalign=0, css_classes=["dim-label", "caption"],
+                         label="Click the graph to see what was connecting at that moment")
+        for w in (self.graph_title, self.graph, times, self.graph_caption, hint, self.moment):
             w.set_margin_start(16); w.set_margin_end(16)
             card.append(w)
-        self.graph_title.set_margin_top(14); self.graph_caption.set_margin_bottom(14)
+        self.graph_title.set_margin_top(14); self.moment.set_margin_bottom(14)
+        self.moment.connect("notify::visible", lambda m, _p: hint.set_margin_bottom(0 if m.get_visible() else 14))
+        hint.set_margin_bottom(14)
         for w in (tiles, card, self.list):
             box.append(w)
         if self.firewall:
@@ -332,6 +372,26 @@ class Window(Adw.ApplicationWindow):
                 row.add_suffix(row.switch)
             self.list.append(row)
         return row
+
+    def show_moment(self, row):
+        """Timeline: the busiest connections in one bar of the graph."""
+        self.moment.set_visible(row is not None)
+        if row is None:
+            return
+        start, step = row[0], self.graph.step
+        when = time.strftime("%a %d %b" if step >= 86400 else "%H:%M", time.localtime(start))
+        span = {60: "", 3600: f" – {time.strftime('%H:%M', time.localtime(start + step))}"}.get(step, "")
+        self.moment_title.set_label(f"{when}{span}: what was connecting")
+        self.moment_list.remove_all()
+        rows = [r for r in self.history.at(start, step) if not self.graph_app or r[0] == self.graph_app]
+        for app_name, ip, up, down in rows:
+            name = E.name_of(ip)
+            r = Adw.ActionRow(title=GLib.markup_escape_text(f"{app_name}  →  {name}"),
+                              subtitle=(f"{ip}   ·   " if name != ip else "") + f"↓ {E.human(down)}   ↑ {E.human(up)}")
+            r.add_prefix(icon_widget(app_icon(app_name)))
+            self.moment_list.append(r)
+        if not rows:
+            self.moment_list.append(Adw.ActionRow(title="Nothing was connecting then"))
 
     def show_in_graph(self, name):
         self.graph_app = None if self.graph_app == name else name
